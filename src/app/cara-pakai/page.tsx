@@ -80,10 +80,14 @@ export default function CaraPakaiPage() {
               <code className="text-xs text-[#3EF2B2]">.html</code> untuk
               membukanya di Chrome, Edge, atau Safari, lalu tekan tombol{" "}
               <kbd className="rounded border border-[#1E3A52] bg-[#07131D] px-1.5 py-0.5 font-mono text-xs font-bold text-[#3EF2B2]">
+                Fn
+              </kbd>{" "}
+              +{" "}
+              <kbd className="rounded border border-[#1E3A52] bg-[#07131D] px-1.5 py-0.5 font-mono text-xs font-bold text-[#3EF2B2]">
                 F11
               </kbd>{" "}
               (atau <kbd className="rounded border border-[#1E3A52] bg-[#07131D] px-1.5 py-0.5 font-mono text-xs font-bold text-[#38BDF8]">F</kbd>) untuk
-              mode layar penuh ambient!
+              mode layar penuh (fullscreen) ambient!
             </p>
           </div>
 
@@ -197,10 +201,10 @@ export default function CaraPakaiPage() {
             </div>
             <div className="rounded-xl border border-[#1E3A52] bg-[#07131D]/80 p-3.5">
               <div className="font-mono text-xs font-bold text-[#38BDF8]">
-                Tombol [F]
+                Tombol [Fn + F11] / [F]
               </div>
               <p className="mt-1 text-xs text-slate-400">
-                Masuk atau keluar dari mode layar penuh secara instan.
+                Masuk atau keluar dari mode layar penuh (fullscreen) secara instan.
               </p>
             </div>
             <div className="rounded-xl border border-[#1E3A52] bg-[#07131D]/80 p-3.5">

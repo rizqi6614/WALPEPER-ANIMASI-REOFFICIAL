@@ -7,6 +7,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  LayoutDashboard,
   Loader2,
   Lock,
   MessageCircle,
@@ -39,6 +40,7 @@ export default function CheckoutModal() {
   const router = useRouter();
   const {
     authenticated,
+    profile,
     checkoutTarget,
     closeCheckout,
     refreshUser,
@@ -54,6 +56,7 @@ export default function CheckoutModal() {
     order_id: string;
     token: string;
   } | null>(null);
+  const [hasSentWaProof, setHasSentWaProof] = useState(false);
   const [paidSuccess, setPaidSuccess] = useState(false);
 
   if (!checkoutTarget) return null;
@@ -61,6 +64,7 @@ export default function CheckoutModal() {
   const handleClose = () => {
     setError(null);
     setPendingOrder(null);
+    setHasSentWaProof(false);
     setPaidSuccess(false);
     setCopied(false);
     closeCheckout();
@@ -102,13 +106,13 @@ export default function CheckoutModal() {
         window.snap.pay(data.token, {
           onSuccess: async () => {
             await refreshUser();
-            setPaidSuccess(true);
+            setPendingOrder({ order_id: data.order_id, token: data.token });
             setSubmitting(false);
           },
           onPending: async () => {
             await refreshUser();
-            handleClose();
-            router.push("/dashboard");
+            setPendingOrder({ order_id: data.order_id, token: data.token });
+            setSubmitting(false);
           },
           onError: () => {
             setError("Pembayaran gagal diproses.");
@@ -122,6 +126,7 @@ export default function CheckoutModal() {
       }
 
       setPendingOrder({ order_id: data.order_id, token: data.token });
+      setHasSentWaProof(false);
       setSubmitting(false);
     } catch {
       setError("Koneksi ke server pembayaran terputus. Coba lagi.");
@@ -129,8 +134,8 @@ export default function CheckoutModal() {
     }
   };
 
-  const handleConfirmPayment = async () => {
-    if (!pendingOrder) return;
+  const handleConfirmAndOpenDashboard = async () => {
+    if (!pendingOrder || !hasSentWaProof) return;
     setSubmitting(true);
     setError(null);
 
@@ -161,12 +166,17 @@ export default function CheckoutModal() {
   };
 
   const methodLabel = selectedMethod === "dana" ? "DANA" : "GoPay";
+  const buyerLabel = profile
+    ? `${profile.full_name} (${profile.email})`
+    : "Member AQUAPIXEL";
   const waText = encodeURIComponent(
-    `Halo Kak ${PAYMENT_INFO.accountName}, saya sudah transfer ${formatRupiah(
-      checkoutTarget.amount
-    )} via ${methodLabel} untuk ${checkoutTarget.title}${
-      pendingOrder ? ` (Order ID: ${pendingOrder.order_id})` : ""
-    }. Mohon verifikasi ya!`
+    `Halo Admin AQUAPIXEL, saya ingin kirim bukti pembayaran:\n` +
+      `• Nama/Email: ${buyerLabel}\n` +
+      `• Order ID: ${pendingOrder?.order_id || "-"}\n` +
+      `• Paket/Tema: ${checkoutTarget.title}\n` +
+      `• Metode: ${methodLabel} (ke ${PAYMENT_INFO.number} a.n. ${PAYMENT_INFO.accountName})\n` +
+      `• Nominal: ${formatRupiah(checkoutTarget.amount)}\n\n` +
+      `Berikut saya lampirkan screenshot bukti transfernya. Terima kasih!`
   );
   const waUrl = `https://wa.me/${PAYMENT_INFO.whatsappNumber}?text=${waText}`;
 
@@ -192,11 +202,11 @@ export default function CheckoutModal() {
               <CheckCircle2 className="h-8 w-8" />
             </div>
             <h3 className="text-xl font-bold text-white">
-              Pembayaran Berhasil!
+              Bukti Pembayaran Terkirim!
             </h3>
             <p className="mt-2 text-sm text-slate-300">
               {checkoutTarget.type === "subscription"
-                ? "Akses Full PRO kamu kini aktif! Semua 12+ tema wallpaper akuarium sudah terbuka dan siap diunduh."
+                ? "Akses Full PRO kamu kini aktif! Semua 12+ tema wallpaper akuarium sudah terbuka dan siap diunduh di Dashboard."
                 : `Tema "${checkoutTarget.title}" berhasil dibuka dan siap diunduh di Dashboard!`}
             </p>
             <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
@@ -205,9 +215,10 @@ export default function CheckoutModal() {
                   handleClose();
                   router.push("/dashboard");
                 }}
-                className="btn-mint-glow flex-1 rounded-xl px-4 py-2.5 text-sm font-bold"
+                className="btn-mint-glow flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold"
               >
-                Buka Dashboard &amp; Unduh
+                <LayoutDashboard className="h-4 w-4" />
+                Masuk ke Dashboard
               </button>
               <button
                 onClick={handleClose}
@@ -290,40 +301,42 @@ export default function CheckoutModal() {
               </div>
             </div>
 
-            {/* Pilihan E-Wallet: DANA & GoPay saja */}
-            <div className="mt-4">
-              <p className="mb-2 text-xs font-semibold text-slate-300">
-                Pilih Metode Pembayaran:
-              </p>
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setSelectedMethod("dana")}
-                  className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-3 text-sm font-extrabold transition ${
-                    selectedMethod === "dana"
-                      ? "border-[#118EEA] bg-[#118EEA]/20 text-[#38BDF8] shadow-[0_0_16px_rgba(17,142,234,0.25)]"
-                      : "border-[#1E3A52] bg-[#07131D]/60 text-slate-300 hover:border-[#38BDF8]/60"
-                  }`}
-                >
-                  <Wallet className="h-4 w-4" />
-                  DANA
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedMethod("gopay")}
-                  className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-3 text-sm font-extrabold transition ${
-                    selectedMethod === "gopay"
-                      ? "border-[#3EF2B2] bg-[#3EF2B2]/15 text-[#3EF2B2] shadow-[0_0_16px_rgba(62,242,178,0.25)]"
-                      : "border-[#1E3A52] bg-[#07131D]/60 text-slate-300 hover:border-[#3EF2B2]/60"
-                  }`}
-                >
-                  <Smartphone className="h-4 w-4" />
-                  GoPay
-                </button>
+            {/* Pilihan E-Wallet: DANA & GoPay */}
+            {!pendingOrder && (
+              <div className="mt-4">
+                <p className="mb-2 text-xs font-semibold text-slate-300">
+                  Pilih Metode Pembayaran:
+                </p>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedMethod("dana")}
+                    className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-3 text-sm font-extrabold transition ${
+                      selectedMethod === "dana"
+                        ? "border-[#118EEA] bg-[#118EEA]/20 text-[#38BDF8] shadow-[0_0_16px_rgba(17,142,234,0.25)]"
+                        : "border-[#1E3A52] bg-[#07131D]/60 text-slate-300 hover:border-[#38BDF8]/60"
+                    }`}
+                  >
+                    <Wallet className="h-4 w-4" />
+                    DANA
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedMethod("gopay")}
+                    className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-3 text-sm font-extrabold transition ${
+                      selectedMethod === "gopay"
+                        ? "border-[#3EF2B2] bg-[#3EF2B2]/15 text-[#3EF2B2] shadow-[0_0_16px_rgba(62,242,178,0.25)]"
+                        : "border-[#1E3A52] bg-[#07131D]/60 text-slate-300 hover:border-[#3EF2B2]/60"
+                    }`}
+                  >
+                    <Smartphone className="h-4 w-4" />
+                    GoPay
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
 
-            {/* Detail Nomor Rekening E-Wallet Tujuan */}
+            {/* Detail Nomor Tujuan Transfer */}
             <div className="mt-4 rounded-xl border border-[#38BDF8]/40 bg-gradient-to-br from-[#0A1E2E] to-[#07131D] p-4">
               <p className="text-[11px] font-bold uppercase tracking-wider text-[#38BDF8]">
                 Transfer {methodLabel} ke Nomor Berikut:
@@ -361,7 +374,7 @@ export default function CheckoutModal() {
               </div>
 
               <p className="mt-2 text-[11px] leading-relaxed text-slate-400">
-                Pastikan nominal transfer sesuai sebesar{" "}
+                Transfer tepat sebesar{" "}
                 <strong className="text-white">
                   {formatRupiah(checkoutTarget.amount)}
                 </strong>{" "}
@@ -379,39 +392,87 @@ export default function CheckoutModal() {
               </div>
             )}
 
+            {/* Alur Wajib: Buat Pesanan -> Kirim Bukti WA ke 085861166900 -> Baru Muncul Tombol Masuk Dashboard */}
             {pendingOrder ? (
-              <div className="mt-4 space-y-2.5 rounded-xl border border-[#3EF2B2]/40 bg-[#3EF2B2]/10 p-4">
-                <p className="text-xs font-bold text-[#3EF2B2]">
-                  Pesanan Dibuat ({pendingOrder.order_id})
-                </p>
-                <p className="text-xs text-slate-200">
-                  Setelah transfer ke {methodLabel}{" "}
-                  <strong className="font-mono">{PAYMENT_INFO.number}</strong>,
-                  klik konfirmasi di bawah untuk membuka akses unduhan, atau
-                  kirim bukti transfer via WhatsApp.
-                </p>
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={handleConfirmPayment}
-                  className="btn-mint-glow flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-extrabold disabled:opacity-60"
-                >
-                  {submitting ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <CheckCircle2 className="h-4 w-4" />
-                  )}
-                  Saya Sudah Transfer — Buka Akses
-                </button>
-                <a
-                  href={waUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-400/50 bg-emerald-500/15 px-4 py-2 text-xs font-bold text-emerald-300 transition hover:bg-emerald-500/25"
-                >
-                  <MessageCircle className="h-4 w-4" />
-                  Kirim Bukti Transfer via WhatsApp
-                </a>
+              <div className="mt-4 space-y-3 rounded-xl border border-emerald-400/40 bg-emerald-500/10 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-extrabold text-emerald-300">
+                    Langkah Wajib: Kirim Bukti Pembayaran
+                  </p>
+                  <span className="rounded bg-[#07131D] px-2 py-0.5 font-mono text-[10px] text-slate-300">
+                    {pendingOrder.order_id}
+                  </span>
+                </div>
+
+                {!hasSentWaProof ? (
+                  <>
+                    <p className="text-xs leading-relaxed text-slate-200">
+                      Kirim screenshot bukti transfer {methodLabel} ke WhatsApp
+                      Admin{" "}
+                      <strong className="font-mono text-white">
+                        {PAYMENT_INFO.whatsappDisplay}
+                      </strong>{" "}
+                      terlebih dahulu. Tombol masuk ke{" "}
+                      <strong>Dashboard</strong> akan terbuka otomatis setelah
+                      kamu mengirim bukti ke WA.
+                    </p>
+
+                    <a
+                      href={waUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => setHasSentWaProof(true)}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-3 text-sm font-extrabold text-[#05161A] shadow-[0_0_20px_rgba(16,185,129,0.4)] transition hover:bg-emerald-400"
+                    >
+                      <MessageCircle className="h-4 w-4" />
+                      Kirim Bukti Pembayaran ke WA ({PAYMENT_INFO.whatsappDisplay})
+                    </a>
+
+                    <div className="flex items-center justify-center gap-1.5 rounded-lg border border-[#1E3A52] bg-[#07131D]/70 px-3 py-2 text-[11px] text-slate-400">
+                      <Lock className="h-3.5 w-3.5 text-amber-300" />
+                      Tombol Dashboard terkunci sampai bukti dikirim ke WA
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex items-center gap-2 rounded-lg border border-[#3EF2B2]/40 bg-[#07131D]/75 px-3 py-2 text-xs text-[#3EF2B2]">
+                      <CheckCircle2 className="h-4 w-4 shrink-0" />
+                      <span>
+                        WhatsApp <strong>{PAYMENT_INFO.whatsappDisplay}</strong>{" "}
+                        sudah dibuka. Pastikan kamu sudah mengirim screenshot
+                        bukti transfer!
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={handleConfirmAndOpenDashboard}
+                      className="btn-mint-glow flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-extrabold disabled:opacity-60"
+                    >
+                      {submitting ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          Membuka Akses Dashboard...
+                        </>
+                      ) : (
+                        <>
+                          <LayoutDashboard className="h-4 w-4" />
+                          Sudah Kirim Bukti — Masuk ke Dashboard
+                        </>
+                      )}
+                    </button>
+
+                    <a
+                      href={waUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="block text-center text-[11px] font-semibold text-emerald-300 underline underline-offset-2 hover:text-emerald-200"
+                    >
+                      Buka ulang WhatsApp ({PAYMENT_INFO.whatsappDisplay})
+                    </a>
+                  </>
+                )}
               </div>
             ) : (
               <button
@@ -436,7 +497,8 @@ export default function CheckoutModal() {
 
             <div className="mt-3 flex items-center justify-center gap-1.5 text-[11px] text-slate-400">
               <ShieldCheck className="h-3.5 w-3.5 text-[#3EF2B2]" />
-              Pembayaran langsung DANA / GoPay · Akses instan di Dashboard
+              Transfer DANA/GoPay {PAYMENT_INFO.number} · Konfirmasi WA{" "}
+              {PAYMENT_INFO.whatsappDisplay}
             </div>
           </div>
         )}

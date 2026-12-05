@@ -42,7 +42,8 @@ export const PAYMENT_INFO = {
   number: "085795699233",
   formattedNumber: "0857-9569-9233",
   accountName: "Rizqi Maulana Abdul Aziz",
-  whatsappNumber: "6285795699233",
+  whatsappDisplay: "085861166900",
+  whatsappNumber: "6285861166900",
   methods: ["DANA", "GoPay"] as const,
 };
 
