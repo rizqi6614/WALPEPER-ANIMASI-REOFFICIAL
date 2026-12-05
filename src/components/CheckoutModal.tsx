@@ -135,11 +135,10 @@ export default function CheckoutModal() {
     setError(null);
 
     try {
-      const res = await fetch("/api/demo", {
+      const res = await fetch("/api/payments/confirm", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          action: "confirm_payment",
           order_id: pendingOrder.order_id,
           payment_method: selectedMethod,
         }),

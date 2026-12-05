@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
@@ -26,6 +26,55 @@ export default function AuthPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  const [googleEnabled, setGoogleEnabled] = useState<boolean>(!supabaseReady);
+  const [checkingProviders, setCheckingProviders] = useState<boolean>(
+    supabaseReady
+  );
+
+  // Detect whether Google OAuth provider is enabled in Supabase so users never hit raw 400 JSON error
+  useEffect(() => {
+    if (!supabaseReady) return;
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    if (!url || !key) return;
+
+    let cancelled = false;
+    fetch(`${url}/auth/v1/settings`, {
+      headers: { apikey: key },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled) return;
+        setGoogleEnabled(Boolean(data?.external?.google));
+      })
+      .catch(() => {
+        if (!cancelled) setGoogleEnabled(false);
+      })
+      .finally(() => {
+        if (!cancelled) setCheckingProviders(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [supabaseReady]);
+
+  const translateAuthError = (msg: string): string => {
+    const lower = msg.toLowerCase();
+    if (lower.includes("invalid login credentials")) {
+      return "Email atau kata sandi salah. Jika belum punya akun, klik tab Daftar Akun terlebih dahulu.";
+    }
+    if (lower.includes("email not confirmed")) {
+      return "Email kamu belum dikonfirmasi. Cek inbox/spam email kamu, atau matikan 'Confirm email' di Supabase → Authentication → Providers → Email.";
+    }
+    if (lower.includes("user already registered")) {
+      return "Email ini sudah terdaftar. Silakan masuk melalui tab Masuk.";
+    }
+    if (lower.includes("provider is not enabled")) {
+      return "Login Google belum diaktifkan di Dashboard Supabase. Gunakan Email & Kata Sandi di bawah.";
+    }
+    return msg;
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -43,7 +92,7 @@ export default function AuthPage() {
             password,
           });
           if (signInErr) {
-            setError(signInErr.message);
+            setError(translateAuthError(signInErr.message));
             setSubmitting(false);
             return;
           }
@@ -51,28 +100,37 @@ export default function AuthPage() {
           router.push("/dashboard");
           return;
         } else {
-          const { error: signUpErr } = await supabase.auth.signUp({
-            email,
-            password,
-            options: {
-              data: { full_name: fullName || email.split("@")[0] },
-              emailRedirectTo: `${window.location.origin}/auth/callback`,
-            },
-          });
+          const { data: signUpData, error: signUpErr } =
+            await supabase.auth.signUp({
+              email,
+              password,
+              options: {
+                data: { full_name: fullName || email.split("@")[0] },
+                emailRedirectTo: `${window.location.origin}/auth/callback`,
+              },
+            });
           if (signUpErr) {
-            setError(signUpErr.message);
+            setError(translateAuthError(signUpErr.message));
             setSubmitting(false);
             return;
           }
+
+          // If Supabase auto-signed in (email confirmation disabled), redirect straight to dashboard!
+          if (signUpData.session) {
+            await refreshUser();
+            router.push("/dashboard");
+            return;
+          }
+
           setInfo(
-            "Pendaftaran berhasil! Cek email kamu untuk konfirmasi atau langsung masuk."
+            "Pendaftaran berhasil! Cek inbox/spam email kamu untuk klik tautan konfirmasi, lalu masuk kembali."
           );
           setSubmitting(false);
           return;
         }
       }
 
-      // Local demo session when Supabase env vars aren't configured yet
+      // Local preview mode fallback (when Supabase env vars are not configured)
       const res = await fetch("/api/demo", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -114,6 +172,13 @@ export default function AuthPage() {
       return;
     }
 
+    if (!googleEnabled) {
+      setError(
+        "Login dengan Google belum diaktifkan di Supabase Dashboard (Authentication → Providers → Google). Silakan gunakan formulir Email & Kata Sandi di bawah!"
+      );
+      return;
+    }
+
     const { error: oauthErr } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: {
@@ -121,7 +186,7 @@ export default function AuthPage() {
       },
     });
     if (oauthErr) {
-      setError(oauthErr.message);
+      setError(translateAuthError(oauthErr.message));
     }
   };
 
@@ -136,7 +201,7 @@ export default function AuthPage() {
             {tab === "login" ? "Masuk ke AQUAPIXEL" : "Buat Akun Baru"}
           </h1>
           <p className="mt-1 text-xs text-slate-400">
-            Kelola koleksi wallpaper .html dan status Langganan PRO milikmu.
+            Kelola koleksi wallpaper .html dan status Paket Full PRO milikmu.
           </p>
         </div>
 
@@ -147,10 +212,8 @@ export default function AuthPage() {
               Mode Preview Lokal Aktif
             </div>
             <p className="mt-1 text-slate-300">
-              Variabel <code className="text-[#3EF2B2]">SUPABASE</code> belum
-              diatur di <code>.env.local</code>. Kamu tetap bisa masuk dengan
-              email apa saja untuk menguji checkout, dashboard, dan unduh file{" "}
-              <code>.html</code>.
+              Kamu bisa langsung masuk dengan email apa saja untuk mencoba
+              checkout DANA/GoPay, dashboard, dan unduh file <code>.html</code>.
             </p>
           </div>
         )}
@@ -187,42 +250,46 @@ export default function AuthPage() {
           </button>
         </div>
 
-        {/* Google OAuth Button */}
-        <button
-          type="button"
-          onClick={handleGoogleLogin}
-          className="mt-5 flex w-full items-center justify-center gap-2.5 rounded-xl border border-[#1E3A52] bg-[#07131D] px-4 py-2.5 text-sm font-semibold text-white transition hover:border-[#38BDF8] hover:bg-[#0E2030]"
-        >
-          <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
-            <path
-              fill="#4285F4"
-              d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
-            />
-            <path
-              fill="#34A853"
-              d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"
-            />
-            <path
-              fill="#FBBC05"
-              d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"
-            />
-            <path
-              fill="#EA4335"
-              d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
-            />
-          </svg>
-          Masuk dengan Google
-        </button>
+        {/* Google OAuth Button (Only active when enabled in Supabase or local preview) */}
+        {!checkingProviders && googleEnabled && (
+          <>
+            <button
+              type="button"
+              onClick={handleGoogleLogin}
+              className="mt-5 flex w-full items-center justify-center gap-2.5 rounded-xl border border-[#1E3A52] bg-[#07131D] px-4 py-2.5 text-sm font-semibold text-white transition hover:border-[#38BDF8] hover:bg-[#0E2030]"
+            >
+              <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  fill="#4285F4"
+                  d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+                />
+                <path
+                  fill="#34A853"
+                  d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"
+                />
+                <path
+                  fill="#FBBC05"
+                  d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"
+                />
+                <path
+                  fill="#EA4335"
+                  d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+                />
+              </svg>
+              Masuk dengan Google
+            </button>
 
-        <div className="my-5 flex items-center gap-3">
-          <div className="h-px flex-1 bg-[#1E3A52]" />
-          <span className="text-[11px] uppercase tracking-wider text-slate-500">
-            atau email
-          </span>
-          <div className="h-px flex-1 bg-[#1E3A52]" />
-        </div>
+            <div className="my-5 flex items-center gap-3">
+              <div className="h-px flex-1 bg-[#1E3A52]" />
+              <span className="text-[11px] uppercase tracking-wider text-slate-500">
+                atau email
+              </span>
+              <div className="h-px flex-1 bg-[#1E3A52]" />
+            </div>
+          </>
+        )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
           {tab === "register" && (
             <div>
               <label className="mb-1.5 block text-xs font-semibold text-slate-300">
@@ -235,7 +302,7 @@ export default function AuthPage() {
                   required
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Raka Pratama"
+                  placeholder="Rizqi Maulana"
                   className="w-full rounded-xl border border-[#1E3A52] bg-[#07131D] py-2.5 pl-10 pr-4 text-sm text-white placeholder-slate-500 outline-none focus:border-[#38BDF8]"
                 />
               </div>

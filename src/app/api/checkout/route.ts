@@ -109,7 +109,10 @@ export async function POST(request: NextRequest) {
       if (insertError) {
         console.error("Failed to insert transaction:", insertError);
         return NextResponse.json(
-          { error: "Gagal mencatat transaksi ke database." },
+          {
+            error:
+              "Tabel database Supabase belum dibuat. Jalankan SQL dari supabase/migrations/001_initial_schema.sql di Supabase SQL Editor terlebih dahulu.",
+          },
           { status: 500 }
         );
       }
