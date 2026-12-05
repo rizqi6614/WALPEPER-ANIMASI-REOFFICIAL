@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
+import { getAquaMeta, isProMetaActive } from "@/lib/supabase/user-store";
 import { getThemeByIdOrSlug, type ScenePreset } from "@/lib/themes";
 import { generateStandaloneWallpaperHTML } from "@/lib/wallpaper-generator";
 import { getDemoState } from "@/lib/demo-store";
@@ -71,34 +72,50 @@ export async function GET(
           );
         }
 
-        // Check active PRO subscription
-        const { data: profile } = await supabase
-          .from("profiles")
-          .select("is_pro, pro_expires_at")
-          .eq("id", user.id)
-          .maybeSingle();
-
-        const hasActivePro = Boolean(
-          profile?.is_pro &&
-            profile?.pro_expires_at &&
-            new Date(profile.pro_expires_at) > new Date()
+        // Check server-side Supabase app_metadata fallback first
+        const adminForAuth = createAdminSupabaseClient();
+        const freshUser = adminForAuth
+          ? (await adminForAuth.auth.admin.getUserById(user.id)).data?.user ||
+            user
+          : user;
+        const meta = getAquaMeta(freshUser);
+        const ownsInMeta = (meta.transactions || []).some(
+          (tx) => tx.status === "paid" && tx.theme_id === theme!.id
         );
 
-        if (hasActivePro) {
+        if (isProMetaActive(meta) || ownsInMeta) {
           isAuthorized = true;
-        } else {
-          // Check paid single theme purchase
-          const { data: paidTx } = await supabase
-            .from("transactions")
-            .select("id")
-            .eq("user_id", user.id)
-            .eq("theme_id", theme.id)
-            .eq("status", "paid")
-            .limit(1)
+        }
+
+        // Also check Postgres profiles & transactions tables
+        if (!isAuthorized) {
+          const { data: profile } = await supabase
+            .from("profiles")
+            .select("is_pro, pro_expires_at")
+            .eq("id", user.id)
             .maybeSingle();
 
-          if (paidTx) {
+          const hasActivePro = Boolean(
+            profile?.is_pro &&
+              profile?.pro_expires_at &&
+              new Date(profile.pro_expires_at) > new Date()
+          );
+
+          if (hasActivePro) {
             isAuthorized = true;
+          } else {
+            const { data: paidTx } = await supabase
+              .from("transactions")
+              .select("id")
+              .eq("user_id", user.id)
+              .eq("theme_id", theme.id)
+              .eq("status", "paid")
+              .limit(1)
+              .maybeSingle();
+
+            if (paidTx) {
+              isAuthorized = true;
+            }
           }
         }
       } else {

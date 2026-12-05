@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
+import { getAquaMeta, saveAquaMeta } from "@/lib/supabase/user-store";
 import { createMidtransSnapTransaction } from "@/lib/midtrans";
 import { getThemeByIdOrSlug, PRO_PRICE, SINGLE_PRICE } from "@/lib/themes";
 import { getDemoState, setDemoState } from "@/lib/demo-store";
@@ -24,7 +25,7 @@ export async function POST(request: NextRequest) {
     }
 
     let amount = PRO_PRICE;
-    let itemName = "AQUAPIXEL Langganan PRO (30 Hari)";
+    let itemName = "Paket Full Akses Semua Tema (PRO)";
     let itemId = "PRO-MONTHLY";
     let resolvedThemeId: string | null = null;
 
@@ -61,7 +62,7 @@ export async function POST(request: NextRequest) {
 
     const supabase = await createServerSupabaseClient();
 
-    // Production path: Supabase Auth + Database
+    // Production path: Supabase Auth + Database (with automatic app_metadata fallback if SQL tables aren't created yet)
     if (supabase) {
       const {
         data: { user },
@@ -75,26 +76,33 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      const { data: profile } = await supabase
-        .from("profiles")
-        .select("full_name, email")
-        .eq("id", user.id)
-        .maybeSingle();
+      const customerName =
+        (user.user_metadata?.full_name as string) ||
+        user.email?.split("@")[0] ||
+        "Member AQUAPIXEL";
+      const customerEmail = user.email || "member@aquapixel.id";
 
       const snap = await createMidtransSnapTransaction({
         orderId,
         amount,
         itemName,
         itemId,
-        customerName:
-          profile?.full_name ||
-          (user.user_metadata?.full_name as string) ||
-          "Member AQUAPIXEL",
-        customerEmail: profile?.email || user.email || "member@aquapixel.id",
+        customerName,
+        customerEmail,
       });
 
       const admin = createAdminSupabaseClient();
       const db = admin || supabase;
+
+      // Ensure profile row exists if table exists
+      await db
+        .from("profiles")
+        .upsert(
+          { id: user.id, full_name: customerName, email: customerEmail },
+          { onConflict: "id" }
+        )
+        .then(() => {});
+
       const { error: insertError } = await db.from("transactions").insert({
         user_id: user.id,
         order_id: orderId,
@@ -106,15 +114,44 @@ export async function POST(request: NextRequest) {
         payment_method: paymentMethod,
       });
 
+      // Fallback cleanly to server-controlled Supabase user app_metadata when SQL tables haven't been run yet
       if (insertError) {
-        console.error("Failed to insert transaction:", insertError);
-        return NextResponse.json(
-          {
-            error:
-              "Tabel database Supabase belum dibuat. Jalankan SQL dari supabase/migrations/001_initial_schema.sql di Supabase SQL Editor terlebih dahulu.",
-          },
-          { status: 500 }
-        );
+        if (admin) {
+          const meta = getAquaMeta(user);
+          const nextTransactions = [
+            {
+              id: crypto.randomUUID(),
+              order_id: orderId,
+              type: checkoutType,
+              theme_id: resolvedThemeId,
+              theme_title: itemName,
+              amount,
+              status: "pending" as const,
+              payment_method: paymentMethod,
+              created_at: new Date().toISOString(),
+            },
+            ...(meta.transactions || []),
+          ];
+          const saved = await saveAquaMeta(admin, user, {
+            ...meta,
+            transactions: nextTransactions,
+          });
+          if (!saved) {
+            return NextResponse.json(
+              { error: "Gagal menyimpan pesanan ke Supabase." },
+              { status: 500 }
+            );
+          }
+        } else {
+          console.error("Failed to insert transaction:", insertError);
+          return NextResponse.json(
+            {
+              error:
+                "Tabel database Supabase belum dibuat dan SUPABASE_SERVICE_ROLE_KEY belum diatur.",
+            },
+            { status: 500 }
+          );
+        }
       }
 
       return NextResponse.json({
