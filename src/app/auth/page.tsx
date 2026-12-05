@@ -90,8 +90,22 @@ export default function AuthPage() {
 
       if (supabase) {
         if (tab === "login") {
+          const normalizedEmail = email.trim().toLowerCase();
+
+          // Allow owner admin to also sign in smoothly from /auth and jump straight to /admin
+          const adminCheck = await fetch("/api/admin/auth", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email: normalizedEmail, password }),
+          });
+          if (adminCheck.ok) {
+            router.push("/admin");
+            router.refresh();
+            return;
+          }
+
           const { error: signInErr } = await supabase.auth.signInWithPassword({
-            email: email.trim().toLowerCase(),
+            email: normalizedEmail,
             password,
           });
           if (signInErr) {

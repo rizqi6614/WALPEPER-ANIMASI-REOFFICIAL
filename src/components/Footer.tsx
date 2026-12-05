@@ -38,6 +38,9 @@ export default function Footer() {
             <Link href="/dashboard" className="hover:text-[#3EF2B2]">
               Dashboard
             </Link>
+            <Link href="/admin" className="text-slate-500 hover:text-[#3EF2B2]">
+              Admin
+            </Link>
           </div>
         </div>
 
