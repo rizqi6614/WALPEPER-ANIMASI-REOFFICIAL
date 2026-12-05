@@ -73,6 +73,9 @@ export default function AuthPage() {
     if (lower.includes("provider is not enabled")) {
       return "Login Google belum diaktifkan di Dashboard Supabase. Gunakan Email & Kata Sandi di bawah.";
     }
+    if (lower.includes("is invalid") && lower.includes("email")) {
+      return "Supabase menolak email contoh/singkat ini saat mode konfirmasi email aktif. Coba gunakan email pribadi lain (misal nama+angka@gmail.com) atau matikan 'Confirm email' di Supabase → Authentication → Providers → Email.";
+    }
     return msg;
   };
 
@@ -88,7 +91,7 @@ export default function AuthPage() {
       if (supabase) {
         if (tab === "login") {
           const { error: signInErr } = await supabase.auth.signInWithPassword({
-            email,
+            email: email.trim().toLowerCase(),
             password,
           });
           if (signInErr) {
@@ -98,14 +101,62 @@ export default function AuthPage() {
           }
           await refreshUser();
           router.push("/dashboard");
+          router.refresh();
           return;
         } else {
+          const normalizedEmail = email.trim().toLowerCase();
+          const displayName = (
+            fullName || normalizedEmail.split("@")[0]
+          ).trim();
+
+          // 1. Try server-side admin registration first (instant confirmation, avoids SMTP bounce rejections)
+          const regRes = await fetch("/api/auth/register", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              email: normalizedEmail,
+              password,
+              fullName: displayName,
+            }),
+          });
+          const regData = await regRes.json();
+
+          if (!regRes.ok) {
+            setError(
+              translateAuthError(regData.error || "Gagal mendaftarkan akun.")
+            );
+            setSubmitting(false);
+            return;
+          }
+
+          if (regData.ok) {
+            // Immediately sign in the newly created & confirmed user
+            const { error: autoLoginErr } =
+              await supabase.auth.signInWithPassword({
+                email: normalizedEmail,
+                password,
+              });
+            if (autoLoginErr) {
+              setInfo(
+                "Akun berhasil dibuat! Silakan masuk melalui tab Masuk."
+              );
+              setTab("login");
+              setSubmitting(false);
+              return;
+            }
+            await refreshUser();
+            router.push("/dashboard");
+            router.refresh();
+            return;
+          }
+
+          // 2. Fallback to standard client signUp if SUPABASE_SERVICE_ROLE_KEY is not configured
           const { data: signUpData, error: signUpErr } =
             await supabase.auth.signUp({
-              email,
+              email: normalizedEmail,
               password,
               options: {
-                data: { full_name: fullName || email.split("@")[0] },
+                data: { full_name: displayName },
                 emailRedirectTo: `${window.location.origin}/auth/callback`,
               },
             });
@@ -115,10 +166,10 @@ export default function AuthPage() {
             return;
           }
 
-          // If Supabase auto-signed in (email confirmation disabled), redirect straight to dashboard!
           if (signUpData.session) {
             await refreshUser();
             router.push("/dashboard");
+            router.refresh();
             return;
           }
 
