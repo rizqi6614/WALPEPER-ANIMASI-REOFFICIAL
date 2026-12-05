@@ -1,0 +1,89 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: "Plus Jakarta Sans", "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", "Consolas", monospace;
+}
+
+:root {
+  --bg-ocean: #07131d;
+  --surface-marine: #0e2030;
+  --border-marine: #1e3a52;
+  --accent-mint: #3ef2b2;
+  --accent-mint-ink: #05161a;
+  --accent-cyan: #38bdf8;
+  --accent-pro: #6366f1;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: #07131d;
+    color: #e6f4f8;
+  }
+
+  body {
+    background-color: #07131d;
+    background-image:
+      radial-gradient(ellipse 80% 50% at 50% -10%, rgba(56, 189, 248, 0.14), transparent 70%),
+      radial-gradient(ellipse 60% 45% at 85% 25%, rgba(62, 242, 178, 0.08), transparent 70%);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+}
+
+.pixelated {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* Retro subtle dither dot grid accent */
+.bg-dither-subtle {
+  background-image: radial-gradient(rgba(56, 189, 248, 0.1) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+/* Bioluminescent mint CTA button glow */
+.btn-mint-glow {
+  background: linear-gradient(135deg, #38bdf8 0%, #3ef2b2 55%, #5ef7c2 100%);
+  color: #05161a;
+  box-shadow: 0 0 24px rgba(62, 242, 178, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  transition: transform 0.15s ease, box-shadow 0.2s ease, filter 0.2s ease;
+}
+
+.btn-mint-glow:hover {
+  filter: brightness(1.06);
+  box-shadow: 0 0 32px rgba(62, 242, 178, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  transform: translateY(-1px);
+}
+
+/* Pro pricing gradient border card */
+.pro-card-border {
+  position: relative;
+  background: linear-gradient(180deg, rgba(14, 32, 48, 0.96), rgba(9, 23, 36, 0.98));
+  border: 1px solid transparent;
+  background-clip: padding-box;
+}
+
+.pro-card-border::before {
+  content: "";
+  position: absolute;
+  inset: -1.5px;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: linear-gradient(135deg, #3ef2b2 0%, #38bdf8 40%, #fb923c 100%);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+.surface-card {
+  background: rgba(14, 32, 48, 0.85);
+  border: 1px solid #1e3a52;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(56, 189, 248, 0.08);
+}
+
+.surface-card:hover {
+  border-color: rgba(56, 189, 248, 0.45);
+}
